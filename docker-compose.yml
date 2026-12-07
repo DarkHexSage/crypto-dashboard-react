@@ -1,11 +1,21 @@
-version: '3.8'
+# Crypto Price Dashboard (static React app; prices are fetched by the visitor's browser
+# directly from CoinGecko, so the server has no backend and no API keys).
+# No ports are published: Caddy proxies the domain to cryptodash-web:3000 over the
+# "cryptodash_default" network.   Deploy: ./deploy.sh <domain>   Local: docker-compose.local.yml
+name: cryptodash
 
 services:
-  crypto-dashboard:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: crypto-dashboard
-    ports:
-      - "32798:80"
+  web:
+    build: .
+    container_name: cryptodash-web
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+    mem_limit: 64m
+    pids_limit: 64

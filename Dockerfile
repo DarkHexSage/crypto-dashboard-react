@@ -1,28 +1,22 @@
 FROM node:18-alpine AS builder
-
 WORKDIR /app
 
-# Copy package files
-COPY package*.json ./
+COPY package.json package-lock.json ./
+RUN npm ci
 
-# Install dependencies
-RUN npm install
+COPY public ./public
+COPY src ./src
 
-# Copy source code
-COPY . .
-
-# Build app
+# Served under /crypt-monitor/ (matches "homepage" in package.json)
+ARG PUBLIC_URL=/crypt-monitor
+ENV PUBLIC_URL=$PUBLIC_URL
 RUN npm run build
 
-# Production stage
+
 FROM nginx:alpine
-
-# Copy built app from builder
-COPY --from=builder /app/build /usr/share/nginx/html
-
-# Copy nginx config (optional)
-RUN echo 'server { listen 80; location / { root /usr/share/nginx/html; try_files $uri $uri/ /index.html; } }' > /etc/nginx/conf.d/default.conf
-
-EXPOSE 80
-
+COPY --from=builder /app/build /usr/share/nginx/html/crypt-monitor
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:3000/health || exit 1
 CMD ["nginx", "-g", "daemon off;"]

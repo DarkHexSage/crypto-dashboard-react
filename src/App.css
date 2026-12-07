@@ -5,14 +5,17 @@
 }
 
 body {
+  background-color: #0f172a;  /* fallback if the remote wallpaper can't load */
   font-family: 'Inter', 'Roboto', '-apple-system', 'BlinkMacSystemFont', 'Segoe UI', sans-serif;
   font-weight: 400;
 }
 
 #root {
   min-height: 100vh;
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  background-image: url('https://pixelz.cc/wp-content/uploads/2018/08/bitcoin-cryptocurrency-coins-uhd-4k-wallpaper.jpg');
+  background-color: #0f172a;
+  /* wallpaper first; the gradient shows through if the remote image fails */
+  background-image: url('https://pixelz.cc/wp-content/uploads/2018/08/bitcoin-cryptocurrency-coins-uhd-4k-wallpaper.jpg'),
+    linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
   background-size: cover;
   background-position: center;
   background-attachment: fixed;

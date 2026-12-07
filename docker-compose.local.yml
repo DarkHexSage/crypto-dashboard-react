@@ -1,0 +1,7 @@
+# Local use without Caddy:
+#   docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+#   open http://localhost:3000/crypt-monitor/
+services:
+  web:
+    ports:
+      - "127.0.0.1:3000:3000"

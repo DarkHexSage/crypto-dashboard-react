@@ -1,0 +1,20 @@
+
+__DOMAIN__ {
+        encode zstd gzip
+
+        request_body {
+                max_size 8KB
+        }
+
+        header {
+                Strict-Transport-Security "max-age=31536000"
+                -Server
+        }
+
+        # Static dashboard (nginx)
+        reverse_proxy cryptodash-web:3000 {
+                transport http {
+                        read_timeout 30s
+                }
+        }
+}

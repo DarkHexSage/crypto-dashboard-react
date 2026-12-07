@@ -1,73 +1,43 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 
-function App() {
-  const [cryptoData, setCryptoData] = useState({
-    BTC: { price: 0, change: 0 },
-    ETH: { price: 0, change: 0 },
-    SOL: { price: 0, change: 0 },
-    lastUpdate: null
-  });
-  const [isConnected, setIsConnected] = useState(false);
+const API_URL =
+  'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true';
+const REFRESH_MS = 30000;
 
-  // Fetch crypto prices from API
-  const fetchPrices = async () => {
-    try {
-      const url = 'https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=usd&include_24hr_change=true';
-      const response = await fetch(url);
-      const data = await response.json();
+const COINS = [
+  { key: 'BTC', id: 'bitcoin', name: 'Bitcoin', color: 'btc' },
+  { key: 'ETH', id: 'ethereum', name: 'Ethereum', color: 'eth' },
+  { key: 'SOL', id: 'solana', name: 'Solana', color: 'sol' },
+];
 
-      setCryptoData({
-        BTC: {
-          price: data.bitcoin.usd,
-          change: data.bitcoin.usd_24h_change
-        },
-        ETH: {
-          price: data.ethereum.usd,
-          change: data.ethereum.usd_24h_change
-        },
-        SOL: {
-          price: data.solana.usd,
-          change: data.solana.usd_24h_change
-        },
-        lastUpdate: new Date().toLocaleString()
-      });
-      setIsConnected(true);
-      console.log('✅ Prices updated');
-    } catch (error) {
-      console.error('❌ Error fetching prices:', error);
-      setIsConnected(false);
-    }
-  };
+const LOGOS = {
+  BTC: 'https://cryptologos.cc/logos/bitcoin-btc-logo.svg',
+  ETH: 'https://cryptologos.cc/logos/ethereum-eth-logo.svg',
+  SOL: 'https://cryptologos.cc/logos/solana-sol-logo.svg',
+};
 
-  // Fetch prices on component mount
-  useEffect(() => {
-    fetchPrices();
-    // Refresh every 30 seconds
-    const interval = setInterval(fetchPrices, 30000);
-    return () => clearInterval(interval);
-  }, []);
+const formatCurrency = (value) =>
+  typeof value === 'number'
+    ? new Intl.NumberFormat('en-US', {
+        style: 'currency',
+        currency: 'USD',
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(value)
+    : '—';
 
-  const formatCurrency = (value) => {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency: 'USD',
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    }).format(value);
-  };
+const formatPercent = (value) =>
+  typeof value === 'number' ? Math.abs(value).toFixed(2) + '%' : '—';
 
-  const formatPercent = (value) => {
-    return Math.abs(value).toFixed(2) + '%';
-  };
+// Defined outside App so React doesn't remount every card (and reload its logo)
+// on each 30-second refresh.
+function PriceCard({ name, symbol, price, change, color, isConnected }) {
+  const [logoFailed, setLogoFailed] = useState(false);
+  const hasChange = typeof change === 'number';
+  const up = hasChange && change >= 0;
 
-  const logoMap = {
-    BTC: 'https://cryptologos.cc/logos/bitcoin-btc-logo.svg',
-    ETH: 'https://cryptologos.cc/logos/ethereum-eth-logo.svg',
-    SOL: 'https://cryptologos.cc/logos/solana-sol-logo.svg'
-  };
-
-  const PriceCard = ({ name, symbol, price, change, color }) => (
+  return (
     <div className={`price-card ${color}`}>
       <div className="card-header">
         <div className="crypto-name">
@@ -75,17 +45,24 @@ function App() {
           <span className="crypto-symbol">{symbol}</span>
         </div>
         <div className="icon">
-          <img
-            src={logoMap[symbol] || `https://cryptologos.cc/logos/${symbol.toLowerCase()}-${symbol.toLowerCase()}-logo.svg`}
-            alt={`${name} Logo`}
-          />
+          {logoFailed ? (
+            <span style={{ fontWeight: 700, fontSize: 18 }}>{symbol}</span>
+          ) : (
+            <img
+              src={LOGOS[symbol]}
+              alt={`${name} logo`}
+              loading="lazy"
+              referrerPolicy="no-referrer"
+              onError={() => setLogoFailed(true)}
+            />
+          )}
         </div>
       </div>
 
       <div className="price">{formatCurrency(price)}</div>
 
-      <div className={`change ${change >= 0 ? 'positive' : 'negative'}`}>
-        <span className="change-symbol">{change >= 0 ? '↑' : '↓'}</span>
+      <div className={`change ${up ? 'positive' : 'negative'}`}>
+        <span className="change-symbol">{hasChange ? (up ? '↑' : '↓') : ''}</span>
         <span>{formatPercent(change)}</span>
       </div>
 
@@ -105,6 +82,67 @@ function App() {
       </div>
     </div>
   );
+}
+
+function App() {
+  const [cryptoData, setCryptoData] = useState({
+    BTC: { price: null, change: null },
+    ETH: { price: null, change: null },
+    SOL: { price: null, change: null },
+    lastUpdate: null,
+  });
+  const [isConnected, setIsConnected] = useState(false);
+  const [statusNote, setStatusNote] = useState('');
+
+  const fetchPrices = useCallback(async () => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const response = await fetch(API_URL, { signal: controller.signal });
+      if (response.status === 429) {
+        throw new Error('Rate limited by CoinGecko, retrying shortly');
+      }
+      if (!response.ok) {
+        throw new Error(`CoinGecko returned HTTP ${response.status}`);
+      }
+      const data = await response.json();
+
+      const next = { lastUpdate: new Date().toLocaleString() };
+      for (const coin of COINS) {
+        const entry = data?.[coin.id];
+        if (!entry || typeof entry.usd !== 'number') {
+          throw new Error('Unexpected response from CoinGecko');
+        }
+        next[coin.key] = { price: entry.usd, change: entry.usd_24h_change };
+      }
+
+      setCryptoData(next);
+      setIsConnected(true);
+      setStatusNote('');
+    } catch (error) {
+      setIsConnected(false);
+      setStatusNote(error.name === 'AbortError' ? 'Request timed out, retrying' : error.message);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPrices();
+    // Refresh every 30 seconds, but only while the tab is visible
+    // (saves the free API quota and the visitor's battery).
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') fetchPrices();
+    }, REFRESH_MS);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') fetchPrices();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [fetchPrices]);
 
   return (
     <div className="container">
@@ -120,37 +158,35 @@ function App() {
       <div className="refresh-indicator">
         <span className={`refresh-dot ${!isConnected ? 'offline' : ''}`}></span>
         <span className={`status-text ${isConnected ? 'live' : 'offline'}`}>
-          {isConnected ? 'Real-time data Live | Updates every 30 seconds' : 'Not Live | Waiting for connection...'}
+          {isConnected
+            ? 'Live data | Updates every 30 seconds'
+            : `Not live | ${statusNote || 'Waiting for connection...'}`}
         </span>
       </div>
 
       <div className="dashboard">
-        <PriceCard
-          name="Bitcoin"
-          symbol="BTC"
-          price={cryptoData.BTC.price}
-          change={cryptoData.BTC.change}
-          color="btc"
-        />
-        <PriceCard
-          name="Ethereum"
-          symbol="ETH"
-          price={cryptoData.ETH.price}
-          change={cryptoData.ETH.change}
-          color="eth"
-        />
-        <PriceCard
-          name="Solana"
-          symbol="SOL"
-          price={cryptoData.SOL.price}
-          change={cryptoData.SOL.change}
-          color="sol"
-        />
+        {COINS.map((coin) => (
+          <PriceCard
+            key={coin.key}
+            name={coin.name}
+            symbol={coin.key}
+            price={cryptoData[coin.key].price}
+            change={cryptoData[coin.key].change}
+            color={coin.color}
+            isConnected={isConnected}
+          />
+        ))}
       </div>
 
       <div className="footer">
-        <p>Professional Cryptocurrency Market Data</p>
-        <p>Powered by Real-time Exchange APIs | Enterprise Grade Monitoring</p>
+        <p>Prices refresh every 30 seconds while this tab is open.</p>
+        <p>
+          Data provided by{' '}
+          <a href="https://www.coingecko.com/" target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>
+            CoinGecko
+          </a>
+          . Not financial advice.
+        </p>
       </div>
     </div>
   );

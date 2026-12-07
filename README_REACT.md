@@ -87,21 +87,24 @@ npm run build
 - Ready for deployment
 - Fully minified and optimized
 
-### Option 3: Docker Deployment
+### Option 3: Public deploy behind Caddy (one command)
 
-**Build image:**
+Requires an existing Caddy container serving your domains (default name `stocky-caddy-1`) and a DNS A record for the new domain.
 ```bash
-docker build -t crypto-dashboard .
+./deploy.sh cryptodashboard.example.com
 ```
+The script:
+1. Builds and starts the container.
+2. Connects Caddy to the `cryptodash_default` network.
+3. Appends a site block to your Caddyfile (after taking a backup).
+4. Validates the Caddyfile and reloads Caddy.
 
-**Run container:**
+Open `https://cryptodashboard.example.com`. It redirects to `/crypt-monitor/`.
+
+### Option 4: Docker, local only
 ```bash
-docker run -p 3000:3000 crypto-dashboard
-```
-
-**Access:**
-```
-http://localhost:3000
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build
+open http://localhost:3000/crypt-monitor/
 ```
 
 ---
@@ -362,66 +365,19 @@ useEffect(() => {
 
 ## 🐳 Docker Deployment
 
-### Build Docker Image
+The `Dockerfile` is a multi-stage build:
+1. **node:18-alpine** runs `npm ci` (reproducible, from `package-lock.json`) and `npm run build` with `PUBLIC_URL=/crypt-monitor`.
+2. **nginx:alpine** serves the build from `/crypt-monitor/` using `nginx.conf`.
 
-```bash
-docker build -t crypto-dashboard:latest .
-```
-
-### Run Container
-
-```bash
-# Run on port 3000
-docker run -p 3000:3000 crypto-dashboard:latest
-
-# Run in background
-docker run -d -p 3000:3000 --name crypto-app crypto-dashboard:latest
-```
-
-### Production Dockerfile
-
-The included `Dockerfile` uses **multi-stage build** for optimization:
-
-```dockerfile
-# Stage 1: Build
-FROM node:18-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm install
-COPY . .
-RUN npm run build
-
-# Stage 2: Serve
-FROM nginx:alpine
-COPY --from=0 /app/build /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-EXPOSE 80
-CMD ["nginx", "-g", "daemon off;"]
-```
-
-**Benefits:**
-- ✅ Minimal final image (~50MB)
-- ✅ Production-ready nginx server
-- ✅ Fast load times
-- ✅ Easy deployment
+`nginx.conf` adds a strict **Content-Security-Policy**: the page can only call `api.coingecko.com` and load images from `cryptologos.cc` and `pixelz.cc`. It also sends `X-Frame-Options`, `nosniff`, `Referrer-Policy` and `Permissions-Policy`, and caches hashed assets for a year.
 
 ### Docker Compose
 
-```yaml
-version: '3.8'
-services:
-  crypto-dashboard:
-    build: .
-    ports:
-      - "3000:80"
-    environment:
-      - NODE_ENV=production
-    restart: always
-```
+`docker-compose.yml` publishes **no ports**. Caddy reaches the `cryptodash-web` container over the `cryptodash_default` network. For local use, add `docker-compose.local.yml` (binds `127.0.0.1:3000`).
 
 **Run with compose:**
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
 ---
